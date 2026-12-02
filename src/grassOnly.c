@@ -47,6 +47,11 @@ static void GetVerticeRange(v2 *x, v2 *y, v2 *z, float *vertices, uint32_t count
 
 static void Entry(common_context *ctx, void **data) {
 
+  if (*data) {
+    printf("Expecting an pointer to a uninitialized void pointer\n");
+    return;
+  }
+
   *data = MemAlloc(sizeof(struct SceneState));
   struct SceneState *state = (struct SceneState *)*data;
 
@@ -211,7 +216,6 @@ static void Update(common_context *ctx, void *data) {
 
   struct SceneState *state = (struct SceneState *)data;
 
-  PollInputEvents();
   if (IsKeyPressed(KEY_W)) {
     state->camera.position.z += 1.0f;
   }

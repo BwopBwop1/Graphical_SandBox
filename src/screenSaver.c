@@ -18,6 +18,10 @@ struct Scene s_screenSaver = {
 };
 
 static void Entry(common_context *ctx, void **data) {
+  if (*data) {
+    printf("Expecting an pointer to a uninitialized void pointer\n");
+    return;
+  }
 
   *data = MemAlloc(sizeof(struct SceneState));
   struct SceneState *state = (struct SceneState *)*data;
@@ -48,13 +52,25 @@ static void Entry(common_context *ctx, void **data) {
 }
 
 static void Exit(common_context *ctx, void *data) {
+  if (!data) {
+    return;
+  }
 
+  struct SceneState *state = (struct SceneState *)data;
+  MemFree(state->arena.memory);
+  MemFree(data);
 }
 
 static void Update(common_context *ctx, void *data) {
+  if (!data) {
+    return;
+  }
 
 }
 
 static void Render(common_context *ctx, void *data) {
+  if (!data) {
+    return;
+  }
 
 }

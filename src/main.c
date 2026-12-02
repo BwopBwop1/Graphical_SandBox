@@ -51,7 +51,7 @@ void main() {
   ListOfScenes.buf = pushSize(&arena, sizeof(SceneList) * ListOfScenes.size);
   ListOfScenes.count = 2;
 
-  ListOfScenes.buf[0] = s_grassOnly;
+  ListOfScenes.buf[0] = s_TerrainOnly;
   ListOfScenes.buf[1] = s_screenSaver;
   
   SetConfigFlags(FLAG_WINDOW_TRANSPARENT | FLAG_WINDOW_TOPMOST);
@@ -81,6 +81,8 @@ void main() {
   printf("Check Point Seven\n");
 
   while (!WindowShouldClose()) {
+
+    PollInputEvents();
     ctx.dt = dt;
 
     if (ListOfScenes.activeScene) {
