@@ -12,6 +12,10 @@ struct SceneState {
 
   float max_speed;
   float mov_speed;
+
+  Shader litShading;
+  int32_t sun_pos_loc;
+  int32_t sun_color_loc;
 };
 
 static void Entry(common_context *ctx, void **data);
@@ -83,6 +87,13 @@ static void Entry(common_context *ctx, void **data) {
   state->max_speed = 25.0f;
   state->mov_speed = 2.0f;
 
+  state->litShading = LoadShader("assets/shaders/basic_lighting_vert.glsl", "assets/shaders/basic_lighting_frag.glsl");
+  state->sun_pos_loc = GetShaderLocation(state->litShading, "sunPos");
+  state->sun_color_loc = GetShaderLocation(state->litShading, "sunColor");
+
+  SetShaderValue(state->litShading, state->sun_pos_loc, (float[3]){0.0f, 0.71f, 0.71f}, SHADER_UNIFORM_VEC3);
+  SetShaderValue(state->litShading, state->sun_color_loc, (float[4]){0.57f, 0.29f, 0.13f, 1.0f}, SHADER_UNIFORM_VEC4);
+
   DisableCursor();
 }
 
@@ -109,7 +120,9 @@ static void Render(common_context *ctx, void *data) {
 
   BeginMode3D(state->camera);
 
-  DrawSphere(Vector3Zero(), 0.1f, WHITE);
+  BeginShaderMode(state->litShading);
+  DrawSphere(Vector3Zero(), 0.1f, VIOLET);
+  EndShaderMode();
 
   //DrawMesh(state->terrain, LoadMaterialDefault(), MatrixIdentity());
   EndMode3D();

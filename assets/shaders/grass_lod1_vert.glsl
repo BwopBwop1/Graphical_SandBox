@@ -1,8 +1,5 @@
 #version 430
 
-// NOTE: This should be the exact same shader that is ran by raylib
-// As the default renderer.
-
 layout(location=0) in vec3 vertexPosition;
 
 layout(location=0) uniform mat4 projectionMatrix;
