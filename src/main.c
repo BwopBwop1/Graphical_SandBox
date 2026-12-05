@@ -54,7 +54,7 @@ void main() {
   ListOfScenes.buf[0] = s_TerrainOnly;
   ListOfScenes.buf[1] = s_screenSaver;
   
-  SetConfigFlags(FLAG_WINDOW_TRANSPARENT | FLAG_WINDOW_TOPMOST);
+  SetConfigFlags(FLAG_WINDOW_TRANSPARENT ); //| FLAG_WINDOW_TOPMOST
   InitWindow(960, 540, "Window");
   SetTargetFPS(60);
 

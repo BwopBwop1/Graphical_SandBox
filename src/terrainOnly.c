@@ -16,6 +16,7 @@ struct SceneState {
   Shader litShading;
   int32_t sun_pos_loc;
   int32_t sun_color_loc;
+  Material terrainMat;
 };
 
 static void Entry(common_context *ctx, void **data);
@@ -35,6 +36,8 @@ float dotGridGradient(int32_t ix, int32_t iy, float x, float y);
 float interpolate(float a0, float a1, float w);
 float perlin(float x, float y);
 float Perlin(int32_t X, int32_t Y, float F, float GS, float A, int32_t OCT);
+Mesh genMeshPlane(float width, float length, int resX, int resZ, float *hValue, uint32_t hCount);
+float *genHeightValues(int32_t resX, int32_t resZ, float amp, int32_t *count);
 
 void move_camera(struct SceneState *state, float dt, float hRot, v3 inDir);
 
@@ -51,28 +54,15 @@ static void Entry(common_context *ctx, void **data) {
   state->arena.used = 0;
   state->arena.memory = MemAlloc(state->arena.size);
 
-  float chunk_count = 4;
-  float chunk_size_in_meters = 8;
-
-  float width = chunk_size_in_meters * chunk_count;
-  Mesh terrain = GenMeshPlane(width, width, chunk_count, chunk_count);
-
-  uint32_t count = 0;
-  float amplitude = 3.0f;
-  for (uint32_t i = 0; i < terrain.vertexCount; i++) {
-    float x = terrain.vertices[count];
-    float z = terrain.vertices[count + 2];
-
-    float r = Perlin(x, z, 2.0f, 400, 1.0f, 12);
-
-    terrain.vertices[count + 1] = r * amplitude;
-
-    count += (sizeof(float) * 3);
-  }
+  int32_t count = 0;
+  float *values = genHeightValues(16, 16, 5, &count);
+  Mesh terrain = genMeshPlane(8, 8, 16, 16, values, count);
+  //Mesh terrain = GenMeshPlane(8, 8, 16, 16);
+  RL_FREE(values);
 
   state->terrain = terrain;
 
-  state->camera.position = (v3){0.0f, 0.0f, -1.2f};
+  state->camera.position = (v3){0.0f, 2.0f, -1.2f};
   state->camera.target = (v3){0.0f, 0.0f, 0.0f};
 
   state->camera.up = (v3){0.0f, 1.0f, 0.0f};
@@ -93,6 +83,9 @@ static void Entry(common_context *ctx, void **data) {
 
   SetShaderValue(state->litShading, state->sun_pos_loc, (float[3]){0.0f, 0.71f, 0.71f}, SHADER_UNIFORM_VEC3);
   SetShaderValue(state->litShading, state->sun_color_loc, (float[4]){0.57f, 0.29f, 0.13f, 1.0f}, SHADER_UNIFORM_VEC4);
+
+  state->terrainMat = LoadMaterialDefault();
+  state->terrainMat.shader = state->litShading;
 
   DisableCursor();
 }
@@ -121,10 +114,10 @@ static void Render(common_context *ctx, void *data) {
   BeginMode3D(state->camera);
 
   BeginShaderMode(state->litShading);
-  DrawSphere(Vector3Zero(), 0.1f, VIOLET);
+    DrawSphere(Vector3Zero(), 0.1f, VIOLET);
+    DrawMesh(state->terrain, state->terrainMat, MatrixIdentity());
   EndShaderMode();
 
-  //DrawMesh(state->terrain, LoadMaterialDefault(), MatrixIdentity());
   EndMode3D();
 
 }
@@ -278,3 +271,135 @@ void move_camera(struct SceneState *state, float dt, float hRot, v3 inDir) {
 
 }
 
+// Credits: Raylib
+Mesh genMeshPlane(float width, float length, int resX, int resZ, float *hValue, uint32_t hCount) {
+  Mesh mesh = { 0 };
+
+  resX++;
+  resZ++;
+
+  int32_t vertexCount = resX*resZ;
+
+  v3 *vertices = (v3 *)RL_CALLOC(vertexCount, sizeof(v3));
+  for (int32_t z = 0; z < resZ; z++) {
+    // [-length/2, length/2]
+    float zPos = ((float)z/(resZ - 1) - 0.5f)*length;
+    for (int32_t x = 0; x < resX; x++) {
+      // [-width/2, width/2]
+      float xPos = ((float)x/(resX - 1) - 0.5f)*width;
+
+      if (hCount == vertexCount && hValue) {
+        vertices[x + z*resX] = (v3){ xPos, *hValue++, zPos };
+      } else {
+        vertices[x + z*resX] = (v3){ xPos, 0.0f, zPos };
+      }
+    }
+  }
+
+  // TexCoords definition
+  v2 *texcoords = (v2 *)RL_CALLOC(vertexCount, sizeof(v2));
+  for (int32_t v = 0; v < resZ; v++) {
+    for (int32_t u = 0; u < resX; u++) {
+      texcoords[u + v*resX] = (v2){ (float)u/(resX - 1), (float)v/(resZ - 1) };
+    }
+  }
+
+  // Triangles definition (indices)
+  int32_t numFaces = (resX - 1)*(resZ - 1);
+  int32_t *triangles = (int32_t *)RL_CALLOC(numFaces*6, sizeof(int32_t));
+  int32_t t = 0;
+  for (int32_t face = 0; face < numFaces; face++) {
+    // Retrieve lower left corner from face ind
+    int32_t i = face + face/(resX - 1);
+
+    triangles[t++] = i + resX;
+    triangles[t++] = i + 1;
+    triangles[t++] = i;
+
+    triangles[t++] = i + resX;
+    triangles[t++] = i + resX + 1;
+    triangles[t++] = i + 1;
+  }
+
+  // Calculate Normals Per Triangle (no hValue should result in an up vector)
+  v3 *normals = (v3 *)RL_CALLOC(vertexCount, sizeof(Vector3));
+  for (int32_t i = 0; i < numFaces * 6; i += 3) {
+    int32_t i1 = triangles[i];
+    int32_t i2 = triangles[i + 1];
+    int32_t i3 = triangles[i + 2];
+
+    v3 p1 = vertices[i1];
+    v3 p2 = vertices[i2];
+    v3 p3 = vertices[i3];
+
+    v3 e1 = Vector3Subtract(p2, p1);
+    Vector3 e2 = Vector3Subtract(p3, p1);
+
+    v3 normal = Vector3CrossProduct(e1, e2);
+    normal = Vector3Normalize(normal);
+
+    normals[i1] = normal;
+    normals[i2] = normal;
+    normals[i3] = normal;
+  }
+
+  mesh.vertexCount = vertexCount;
+  mesh.triangleCount = numFaces*2;
+  mesh.vertices = (float *)RL_CALLOC(mesh.vertexCount*3, sizeof(float));
+  mesh.texcoords = (float *)RL_CALLOC(mesh.vertexCount*2, sizeof(float));
+  mesh.normals = (float *)RL_CALLOC(mesh.vertexCount*3, sizeof(float));
+  mesh.indices = (unsigned short *)RL_CALLOC(mesh.triangleCount*3, sizeof(unsigned short));
+
+  // Mesh vertices position array
+  for (int32_t i = 0; i < mesh.vertexCount; i++) {
+    mesh.vertices[3*i] = vertices[i].x;
+    mesh.vertices[3*i + 1] = vertices[i].y;
+    mesh.vertices[3*i + 2] = vertices[i].z;
+  }
+
+  // Mesh texcoords array
+  for (int32_t i = 0; i < mesh.vertexCount; i++) {
+    mesh.texcoords[2*i] = texcoords[i].x;
+    mesh.texcoords[2*i + 1] = texcoords[i].y;
+  }
+
+  // Mesh normals array
+  for (int32_t i = 0; i < mesh.vertexCount; i++) {
+    mesh.normals[3*i] = normals[i].x;
+    mesh.normals[3*i + 1] = normals[i].y;
+    mesh.normals[3*i + 2] = normals[i].z;
+  }
+
+  // Mesh indices array initialization
+  for (int32_t i = 0; i < mesh.triangleCount*3; i++) {
+    mesh.indices[i] = triangles[i]; 
+  }
+
+  RL_FREE(vertices);
+  RL_FREE(normals);
+  RL_FREE(texcoords);
+  RL_FREE(triangles);
+
+  UploadMesh(&mesh, false);
+  return mesh;
+}
+
+float *genHeightValues(int32_t resX, int32_t resZ, float amp, int32_t *count) {
+  resX++;
+  resZ++;
+
+  int32_t vertexCount = resX*resZ;
+  float *result = (float *)RL_CALLOC(vertexCount, sizeof(float));
+  *count = vertexCount;
+
+  for (uint32_t i = 0; i < vertexCount; i++) {
+    int32_t x = i % resX;
+    int32_t y = i / resX;
+
+    float r = Perlin(x, y, 2.0f, 400, 1.0f, 12) * amp;
+
+    result[i] = r;
+  }
+
+  return result;
+}
