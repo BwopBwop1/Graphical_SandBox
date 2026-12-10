@@ -5,6 +5,7 @@
 
 extern Scene s_grassOnly;
 extern Scene s_screenSaver;
-extern Scene s_TerrainOnly;
+extern Scene s_terrainOnly;
+extern Scene s_skyOnly;
 
 #endif

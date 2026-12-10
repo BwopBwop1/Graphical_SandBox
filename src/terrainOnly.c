@@ -24,7 +24,7 @@ static void Exit(common_context *ctx, void *data);
 static void Render(common_context *ctx, void *data);
 static void Update(common_context *ctx, void *data);
 
-struct Scene s_TerrainOnly = {
+struct Scene s_terrainOnly = {
   .EntryFunction = Entry, 
   .ExitFunction = Exit, 
   .RenderFunction = Render, 

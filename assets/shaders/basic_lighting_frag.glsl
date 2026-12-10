@@ -9,11 +9,10 @@ in vec2 fragTexCoord;
 in vec4 fragColor;
 in vec3 fragNormal;
 
-uniform sampler2D texture0;
-uniform vec4 colDiffuse;
-
 out vec4 finalColor;
 
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
 uniform vec3 sunPos;
 uniform vec4 sunColor;
 

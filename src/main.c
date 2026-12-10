@@ -51,7 +51,7 @@ void main() {
   ListOfScenes.buf = pushSize(&arena, sizeof(SceneList) * ListOfScenes.size);
   ListOfScenes.count = 2;
 
-  ListOfScenes.buf[0] = s_TerrainOnly;
+  ListOfScenes.buf[0] = s_skyOnly;
   ListOfScenes.buf[1] = s_screenSaver;
   
   SetConfigFlags(FLAG_WINDOW_TRANSPARENT ); //| FLAG_WINDOW_TOPMOST
@@ -78,7 +78,6 @@ void main() {
   // NOTE: The implementation difference being that window initialization does the flag setting
   // through glfwWindowHint and SetWindowState does it's flag setting through glfwSetWindowAttrib.
   SetWindowState(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_MOUSE_PASSTHROUGH);
-  printf("Check Point Seven\n");
 
   while (!WindowShouldClose()) {
 
