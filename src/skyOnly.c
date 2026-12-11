@@ -11,7 +11,22 @@ struct SceneState {
 
   v2 lookRotation;
   v2 mouseSens;
-  v3 sunPos;
+  v3 sunDir;
+  float sunAngle;
+  v3 planetCenter;
+  
+  float atmosphereRadius;
+  float planetRadius;
+  int32_t numInScatteringPoints;
+  int32_t numOpticalDepthPoints;
+  float intensity;
+
+  v3 scatteringCoefficients;
+  float ditherStrength;
+  float ditherScale;
+  float densityFalloff;
+
+  RenderTexture2D framebuffer;
 };
 
 static void Entry(common_context *ctx, void **data);
@@ -39,7 +54,7 @@ static void Entry(common_context *ctx, void **data) {
   state->arena.used = 0;
   state->arena.memory = MemAlloc(state->arena.size);
 
-  state->camera.position = (v3){0.0f, 0.0f, -1.2f};
+  state->camera.position = (v3){0.0f, 20.1f, 0.f};
   state->camera.target = (v3){0.0f, 0.0f, 0.0f};
 
   state->camera.up = (v3){0.0f, 1.0f, 0.0f};
@@ -68,7 +83,50 @@ static void Entry(common_context *ctx, void **data) {
 
   state->lookRotation = (v2){0.0f, 0.0f};
   state->mouseSens = (v2){.x = 0.001f, .y = 0.001f};
-  state->sunPos = Vector3Normalize((v3){0.0f, 1.0f, 1.0f});
+  state->sunDir = Vector3Normalize((v3){0.0f, 1.0f, 1.0f});
+  state->planetCenter = Vector3Zero();
+  state->atmosphereRadius = 24.0f;
+  state->planetRadius = 20.0f;
+
+  state->numInScatteringPoints = 10;
+  state->numOpticalDepthPoints = 10;
+  state->intensity = 2.0;
+  float scatteringStrength = 1.2f;
+  state->scatteringCoefficients.x = powf(400.0f / 700.0f, 4) * scatteringStrength;
+  state->scatteringCoefficients.y = powf(400.0f / 510.0f, 4) * scatteringStrength;
+  state->scatteringCoefficients.z = powf(400.0f / 440.0f, 4) * scatteringStrength;
+  state->ditherStrength = 4.0f;
+  state->ditherScale = 2.0f;
+  state->densityFalloff = 7.0f;
+
+  RenderTexture2D t = {0};
+  t.id = rlLoadFramebuffer();
+  if (t.id > 0) {
+    rlEnableFramebuffer(t.id);
+
+    t.texture.id = rlLoadTexture(0, GetScreenWidth(), GetScreenHeight(), PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    t.texture.width = GetScreenWidth();
+    t.texture.height = GetScreenHeight();
+    t.texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    t.texture.mipmaps = 1;
+
+    t.depth.id = rlLoadTextureDepth(GetScreenWidth(), GetScreenHeight(), false);
+    t.depth.width = GetScreenWidth();
+    t.depth.height = GetScreenHeight();
+    t.depth.format = 19;
+    t.depth.mipmaps = 1;
+
+    rlFramebufferAttach(t.id, t.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+    rlFramebufferAttach(t.id, t.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+
+    if (rlFramebufferComplete(t.id)) {
+      TraceLog(LOG_INFO, "Working");
+    }
+
+    rlDisableFramebuffer();
+  }
+
+  state->framebuffer = t;
 
   DisableCursor();
 }
@@ -92,20 +150,36 @@ static void Render(common_context *ctx, void *data) {
 
   struct SceneState *state = (struct SceneState *)data;
 
-  ClearBackground(BLACK);
+
   BeginMode3D(state->camera);
-  
-  DrawSphere(Vector3Zero(), 0.1f, VIOLET);
+
+  ClearBackground(BLACK);
+
+  DrawSphere(Vector3Zero(), state->planetRadius, VIOLET);
+
+
 
   rlEnableShader(state->skyShader.id);
-  
+
   Matrix view = GetCameraMatrix(state->camera);
   Matrix proj = rlGetMatrixProjection();
 
   SetShaderValueMatrix(state->skyShader, 0, MatrixInvert(proj));
   SetShaderValueMatrix(state->skyShader, 1, MatrixInvert(view));
 
-  rlSetUniform(2, &state->sunPos, SHADER_UNIFORM_VEC3, 1);
+  rlSetUniform(2, &state->framebuffer.depth.id, SHADER_UNIFORM_SAMPLER2D, 1);
+  rlSetUniform(3, &state->camera.position, SHADER_UNIFORM_VEC3, 1);
+  rlSetUniform(4, &state->sunDir, SHADER_UNIFORM_VEC3, 1);
+  rlSetUniform(5, &state->planetCenter, SHADER_UNIFORM_VEC3, 1);
+  rlSetUniform(6, &state->atmosphereRadius, SHADER_UNIFORM_FLOAT, 1);
+  rlSetUniform(7, &state->planetRadius, SHADER_UNIFORM_FLOAT, 1);
+  rlSetUniform(8, &state->numInScatteringPoints, SHADER_UNIFORM_INT, 1);
+  rlSetUniform(9, &state->numOpticalDepthPoints, SHADER_UNIFORM_INT, 1);
+  rlSetUniform(10, &state->intensity, SHADER_UNIFORM_VEC3, 1);
+  rlSetUniform(11, &state->scatteringCoefficients, SHADER_UNIFORM_VEC3, 1);
+  rlSetUniform(12, &state->ditherStrength, SHADER_UNIFORM_FLOAT, 1);
+  rlSetUniform(13, &state->ditherScale, SHADER_UNIFORM_FLOAT, 1);
+  rlSetUniform(14, &state->densityFalloff, SHADER_UNIFORM_FLOAT, 1);
 
   rlEnableVertexArray(state->screenRect_VAO);
   rlDisableDepthMask();
@@ -116,8 +190,8 @@ static void Render(common_context *ctx, void *data) {
   rlDisableVertexArray();
   rlDisableShader();
 
-
   EndMode3D();
+
 }
 
 static void Update(common_context *ctx, void *data) {
@@ -125,7 +199,12 @@ static void Update(common_context *ctx, void *data) {
     return;
   }
 
+
   struct SceneState *state = (struct SceneState *)data;
+
+  state->sunDir = Vector3Normalize((v3){cosf(state->sunAngle), sinf(state->sunAngle), 0.0f});
+  if (IsKeyDown(KEY_RIGHT)) state->sunAngle += 0.5f * ctx->dt;
+  if (IsKeyDown(KEY_LEFT))  state->sunAngle -= 0.5f * ctx->dt;
 
   v2 mouseDelta = GetMouseDelta();
   state->lookRotation.x -= mouseDelta.x*state->mouseSens.x;

@@ -66,11 +66,6 @@ void main() {
   double now = GetTime();
   int32_t refresh_rate = GetMonitorRefreshRate(c_monitor);
 
-  common_context ctx = {0};
-  ctx.dt = dt;
-  ctx.list = &ListOfScenes;
-  SetActiveScene(&ctx, &ListOfScenes.buf[0]);
-
   SetWindowSize(GetMonitorWidth(c_monitor), GetMonitorHeight(c_monitor));
   SetWindowPosition(0, 0);
   // WARNING: A bug, with either glfw or raylib, with the way window flags are set.
@@ -78,6 +73,11 @@ void main() {
   // NOTE: The implementation difference being that window initialization does the flag setting
   // through glfwWindowHint and SetWindowState does it's flag setting through glfwSetWindowAttrib.
   SetWindowState(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_MOUSE_PASSTHROUGH);
+
+  common_context ctx = {0};
+  ctx.dt = dt;
+  ctx.list = &ListOfScenes;
+  SetActiveScene(&ctx, &ListOfScenes.buf[0]);
 
   while (!WindowShouldClose()) {
 

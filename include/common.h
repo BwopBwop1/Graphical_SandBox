@@ -37,6 +37,8 @@ typedef Vector2 v2;
 typedef Vector3 v3;
 typedef Vector4 v4;
 
+typedef Rectangle rect;
+
 typedef struct memoryArena {
  uint32_t size;
  uint32_t used;
