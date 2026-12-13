@@ -167,19 +167,7 @@ static void Render(common_context *ctx, void *data) {
   SetShaderValueMatrix(state->skyShader, 0, MatrixInvert(proj));
   SetShaderValueMatrix(state->skyShader, 1, MatrixInvert(view));
 
-  rlSetUniform(2, &state->framebuffer.depth.id, SHADER_UNIFORM_SAMPLER2D, 1);
-  rlSetUniform(3, &state->camera.position, SHADER_UNIFORM_VEC3, 1);
-  rlSetUniform(4, &state->sunDir, SHADER_UNIFORM_VEC3, 1);
-  rlSetUniform(5, &state->planetCenter, SHADER_UNIFORM_VEC3, 1);
-  rlSetUniform(6, &state->atmosphereRadius, SHADER_UNIFORM_FLOAT, 1);
-  rlSetUniform(7, &state->planetRadius, SHADER_UNIFORM_FLOAT, 1);
-  rlSetUniform(8, &state->numInScatteringPoints, SHADER_UNIFORM_INT, 1);
-  rlSetUniform(9, &state->numOpticalDepthPoints, SHADER_UNIFORM_INT, 1);
-  rlSetUniform(10, &state->intensity, SHADER_UNIFORM_VEC3, 1);
-  rlSetUniform(11, &state->scatteringCoefficients, SHADER_UNIFORM_VEC3, 1);
-  rlSetUniform(12, &state->ditherStrength, SHADER_UNIFORM_FLOAT, 1);
-  rlSetUniform(13, &state->ditherScale, SHADER_UNIFORM_FLOAT, 1);
-  rlSetUniform(14, &state->densityFalloff, SHADER_UNIFORM_FLOAT, 1);
+  rlSetUniform(2, &state->sunDir, SHADER_UNIFORM_VEC3, 1);
 
   rlEnableVertexArray(state->screenRect_VAO);
   rlDisableDepthMask();
