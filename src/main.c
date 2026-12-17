@@ -51,7 +51,7 @@ void main() {
   ListOfScenes.buf = pushSize(&arena, sizeof(SceneList) * ListOfScenes.size);
   ListOfScenes.count = 2;
 
-  ListOfScenes.buf[0] = s_skyOnly;
+  ListOfScenes.buf[0] = s_world;
   ListOfScenes.buf[1] = s_screenSaver;
   
   SetConfigFlags(FLAG_WINDOW_TRANSPARENT ); //| FLAG_WINDOW_TOPMOST

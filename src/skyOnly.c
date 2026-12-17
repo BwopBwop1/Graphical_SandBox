@@ -13,20 +13,6 @@ struct SceneState {
   v2 mouseSens;
   v3 sunDir;
   float sunAngle;
-  v3 planetCenter;
-  
-  float atmosphereRadius;
-  float planetRadius;
-  int32_t numInScatteringPoints;
-  int32_t numOpticalDepthPoints;
-  float intensity;
-
-  v3 scatteringCoefficients;
-  float ditherStrength;
-  float ditherScale;
-  float densityFalloff;
-
-  RenderTexture2D framebuffer;
 };
 
 static void Entry(common_context *ctx, void **data);
@@ -84,49 +70,6 @@ static void Entry(common_context *ctx, void **data) {
   state->lookRotation = (v2){0.0f, 0.0f};
   state->mouseSens = (v2){.x = 0.001f, .y = 0.001f};
   state->sunDir = Vector3Normalize((v3){0.0f, 1.0f, 1.0f});
-  state->planetCenter = Vector3Zero();
-  state->atmosphereRadius = 24.0f;
-  state->planetRadius = 20.0f;
-
-  state->numInScatteringPoints = 10;
-  state->numOpticalDepthPoints = 10;
-  state->intensity = 2.0;
-  float scatteringStrength = 1.2f;
-  state->scatteringCoefficients.x = powf(400.0f / 700.0f, 4) * scatteringStrength;
-  state->scatteringCoefficients.y = powf(400.0f / 510.0f, 4) * scatteringStrength;
-  state->scatteringCoefficients.z = powf(400.0f / 440.0f, 4) * scatteringStrength;
-  state->ditherStrength = 4.0f;
-  state->ditherScale = 2.0f;
-  state->densityFalloff = 7.0f;
-
-  RenderTexture2D t = {0};
-  t.id = rlLoadFramebuffer();
-  if (t.id > 0) {
-    rlEnableFramebuffer(t.id);
-
-    t.texture.id = rlLoadTexture(0, GetScreenWidth(), GetScreenHeight(), PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
-    t.texture.width = GetScreenWidth();
-    t.texture.height = GetScreenHeight();
-    t.texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-    t.texture.mipmaps = 1;
-
-    t.depth.id = rlLoadTextureDepth(GetScreenWidth(), GetScreenHeight(), false);
-    t.depth.width = GetScreenWidth();
-    t.depth.height = GetScreenHeight();
-    t.depth.format = 19;
-    t.depth.mipmaps = 1;
-
-    rlFramebufferAttach(t.id, t.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
-    rlFramebufferAttach(t.id, t.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
-
-    if (rlFramebufferComplete(t.id)) {
-      TraceLog(LOG_INFO, "Working");
-    }
-
-    rlDisableFramebuffer();
-  }
-
-  state->framebuffer = t;
 
   DisableCursor();
 }
@@ -155,10 +98,6 @@ static void Render(common_context *ctx, void *data) {
 
   ClearBackground(BLACK);
 
-  DrawSphere(Vector3Zero(), state->planetRadius, VIOLET);
-
-
-
   rlEnableShader(state->skyShader.id);
 
   Matrix view = GetCameraMatrix(state->camera);
@@ -186,7 +125,6 @@ static void Update(common_context *ctx, void *data) {
   if (!data) {
     return;
   }
-
 
   struct SceneState *state = (struct SceneState *)data;
 
