@@ -11,6 +11,7 @@ layout(location=1) uniform int grid_size;
 layout(location=2) uniform int chunk_size;
 layout(location=3) uniform int chunk_side_length;
 layout(location=4) uniform vec2 chunk_position;
+layout(location=5) uniform sampler2D heightMap;
 
 const float TAU = 6.283185;
 
@@ -57,6 +58,8 @@ void main() {
 
   float chunk_s = (float(chunk_size) * (float(chunk_side_length) / 2.0));
   float cell_size = float(chunk_size) / float(grid_size);
+
+  pos.y = texture(heightMap, vec2(ratio_x, ratio_y)).r;
 
   pos.x = (ratio_x * chunk_size) + (cell_size * 0.5) + ((chunk_size * chunk_position.x) - chunk_s);
   pos.z = (ratio_y * chunk_size) + (cell_size * 0.5) + ((chunk_size * chunk_position.y) - chunk_s);

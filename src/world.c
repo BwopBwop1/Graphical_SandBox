@@ -1,5 +1,16 @@
 #include "common.h"
 
+typedef struct grass_chunk {
+  int32_t gpuposID;
+  int32_t gpudisplacementID;
+} grass_chunk;
+typedef struct grass_list {
+ int32_t chunk_size;
+ int32_t chunk_count;
+ int32_t side_length;
+ grass_chunk *chunks;
+} grass_list;
+
 struct SceneState {
   memoryArena arena;
   Camera camera;
@@ -9,14 +20,29 @@ struct SceneState {
   v3 sunDir;
   float sunAngle;
 
-  Shader litShading;
+  Texture2D heightTex;
+  Image heightBuf;
 
+  grass_list glist;
   // Maybe a structure to describe drawing objects? \o/
   int32_t screenRect_VAO;
-  Shader skyShader;
+
+  Shader sky_shader;
+  Shader lit_shader;
+  Shader grassLOD0_shader;
+  Shader grassLOD1_shader;
+  uint32_t grass_compute;
 
   Mesh terrain;
   Material terrainMat;
+
+  int32_t grassLOD0VAO;
+  int32_t grassLOD0_vert_count;
+
+  int32_t grassLOD1VAO;
+  int32_t grassLOD1_vert_count;
+
+  int32_t num_of_particles;
 };
 
 static void Entry(common_context *ctx, void **data);
@@ -24,7 +50,7 @@ static void Exit(common_context *ctx, void *data);
 static void Render(common_context *ctx, void *data);
 static void Update(common_context *ctx, void *data);
 
-
+void GetVerticeRange(v2 *x, v2 *y, v2 *z, float *vertices, uint32_t count);
 v2 randomGradient(int ix, int iy);
 float dotGridGradient(int32_t ix, int32_t iy, float x, float y);
 float interpolate(float a0, float a1, float w);
@@ -33,8 +59,10 @@ float Perlin(int32_t X, int32_t Y, float F, float GS, float A, int32_t OCT);
 Mesh genMeshPlane(float width, float length, int resX, int resZ, float *hValue, uint32_t hCount);
 float *genHeightValues(int32_t resX, int32_t resZ, float amp, float offset, int32_t *count);
 void rotateCamera(v3 *cameraTarget, v3 *cameraPosition, v2 *lookRot, v2 *mouseSens);
-void drawSkyShader(Shader skyShader, v3 sunDir, int32_t screenRect_VAO, Camera camera);
+void drawSkyShader(Shader sky_shader, v3 sunDir, int32_t screenRect_VAO, Camera camera);
 void drawTerrain(Mesh terrain, Material terrainMat, v4 sunColor, v3 sunDir);
+void drawGrass(Camera camera, grass_list glist, Shader grassLOD0_shader, Shader grassLOD1_shader, int32_t grassLOD0VAO, int32_t grassLOD1VAO, int32_t grassLOD0_vert_count, int32_t grassLOD1_vert_count, int32_t num_of_particles);
+void loadGrass(char *path, int32_t *vaoId, int32_t *vertCount);
 
 struct Scene s_world = {
   .EntryFunction = Entry, 
@@ -56,7 +84,7 @@ static void Entry(common_context *ctx, void **data) {
   state->arena.used = 0;
   state->arena.memory = MemAlloc(state->arena.size);
 
-  state->camera.position = (v3){0.0f, 12.0f, -1.2f};
+  state->camera.position = (v3){0.0f, 15.0f, -1.2f};
   state->camera.target = (v3){0.0f, 0.0f, 0.0f};
 
   state->camera.up = (v3){0.0f, 1.0f, 0.0f};
@@ -87,19 +115,86 @@ static void Entry(common_context *ctx, void **data) {
 
   rlDisableVertexArray();
 
-  state->skyShader = LoadShader("assets/shaders/sky_vert.glsl", "assets/shaders/sky_frag.glsl");
+  state->sky_shader = LoadShader("assets/shaders/sky_vert.glsl", "assets/shaders/sky_frag.glsl");
 
   // generate Terrain Mesh.
   int32_t count = 0;
   float *values = genHeightValues(32, 32, 5, 10, &count);
   Mesh terrain = genMeshPlane(24, 24, 32, 32, values, count);
-  RL_FREE(values);
+
+  state->heightBuf = (Image){
+    .data = values,
+    .width = 33,
+    .height = 33,
+    .mipmaps = 1,
+    .format = PIXELFORMAT_UNCOMPRESSED_R32
+  };
+  state->heightTex = LoadTextureFromImage(state->heightBuf);
+
+  SetTextureFilter(state->heightTex, TEXTURE_FILTER_BILINEAR);
+  SetTextureWrap(state->heightTex, TEXTURE_WRAP_CLAMP);
 
   state->terrain = terrain;
-  state->litShading = LoadShader("assets/shaders/basic_lighting_vert.glsl", "assets/shaders/basic_lighting_frag.glsl");
+  state->lit_shader = LoadShader("assets/shaders/basic_lighting_vert.glsl", "assets/shaders/basic_lighting_frag.glsl");
 
   state->terrainMat = LoadMaterialDefault();
-  state->terrainMat.shader = state->litShading;
+  state->terrainMat.shader = state->lit_shader;
+
+  // Setting up grass models and instancing data for the grass.
+  loadGrass("assets/models/grass_Lod0.obj", &state->grassLOD0VAO, &state->grassLOD0_vert_count);
+  loadGrass("assets/models/grass_Lod1.obj", &state->grassLOD1VAO, &state->grassLOD1_vert_count);
+
+  state->grassLOD0_shader = LoadShader(("assets/shaders/grass_lod0_vert.glsl"), ("assets/shaders/grass_lod0_frag.glsl"));
+  state->grassLOD1_shader = LoadShader(("assets/shaders/grass_lod1_vert.glsl"), ("assets/shaders/grass_lod1_frag.glsl"));
+
+  int32_t num_of_work_groups = 1024;
+  state->num_of_particles = num_of_work_groups * 9;
+
+  char *shaderCode = LoadFileText("assets/shaders/example_compute.glsl");
+  int32_t computeData = rlLoadShader(shaderCode, RL_COMPUTE_SHADER);
+  state->grass_compute = rlLoadShaderProgramCompute(computeData);
+  UnloadFileText(shaderCode);
+
+  {
+    grass_list zeroList = {0};
+    state->glist = zeroList;
+  }
+
+  state->glist.chunk_size = 8;
+  state->glist.side_length = 4;
+  state->glist.chunk_count = state->glist.side_length * state->glist.side_length;
+  state->glist.chunks = pushSize(&state->arena, state->glist.chunk_count * sizeof(grass_chunk));
+
+  for (uint32_t i = 0; i < state->glist.chunk_count; i++) {
+    state->glist.chunks[i].gpuposID = rlLoadShaderBuffer(state->num_of_particles*sizeof(v4), 0, RL_DYNAMIC_COPY);
+  }
+
+  int32_t grid_size = (int32_t)(ceil(sqrt(state->num_of_particles)));
+
+  rlEnableShader(state->grass_compute);
+  for (uint32_t i = 0; i < state->glist.chunk_count; i++) {
+    float x = (float)(i % (state->glist.side_length));
+    float y = (float)(i / (state->glist.side_length));
+
+    v2 chunk_pos = {x, y};
+
+    rlSetUniform(0, &ctx->dt, SHADER_UNIFORM_FLOAT, 1);
+    rlSetUniform(1, &grid_size, SHADER_UNIFORM_INT, 1);
+    rlSetUniform(2, &state->glist.chunk_size, SHADER_UNIFORM_INT, 1);
+    rlSetUniform(3, &state->glist.side_length, SHADER_UNIFORM_INT, 1);
+    rlSetUniform(4, &chunk_pos, SHADER_UNIFORM_VEC2, 1);
+
+    rlBindShaderBuffer(state->glist.chunks[i].gpuposID, 0);
+
+    int unit = 5;
+    rlSetUniform(5, &unit, RL_SHADER_UNIFORM_INT, 1);
+
+    rlActiveTextureSlot(unit);
+    rlEnableTexture(state->heightTex.id);
+
+    rlComputeShaderDispatch(state->num_of_particles / 1024, 1, 1);
+  }
+  rlDisableShader();
 
   DisableCursor();
 }
@@ -127,7 +222,11 @@ static void Render(common_context *ctx, void *data) {
   ClearBackground(BLACK);
   DrawSphere(Vector3Zero(), 10.0f, WHITE);
   
-  drawSkyShader(state->skyShader, state->sunDir, state->screenRect_VAO, state->camera);
+  drawSkyShader(state->sky_shader, state->sunDir, state->screenRect_VAO, state->camera);
+  drawGrass(state->camera, state->glist, state->grassLOD0_shader, 
+            state->grassLOD1_shader, state->grassLOD0VAO, state->grassLOD1VAO, 
+            state->grassLOD0_vert_count, state->grassLOD1_vert_count,
+            state->num_of_particles);
   drawTerrain(state->terrain, state->terrainMat, (v4){0.8, 0.5, 0.3, 1.0}, state->sunDir);
 
 
@@ -173,14 +272,14 @@ void rotateCamera(v3 *cameraTarget, v3 *cameraPosition, v2 *lookRot, v2 *mouseSe
   *cameraTarget = Vector3Add(*cameraPosition, pitch);
 }
 
-void drawSkyShader(Shader skyShader, v3 sunDir, int32_t screenRect_VAO, Camera camera) {
-  rlEnableShader(skyShader.id);
+void drawSkyShader(Shader sky_shader, v3 sunDir, int32_t screenRect_VAO, Camera camera) {
+  rlEnableShader(sky_shader.id);
 
   Matrix view = GetCameraMatrix(camera);
   Matrix proj = rlGetMatrixProjection();
 
-  SetShaderValueMatrix(skyShader, 0, MatrixInvert(proj));
-  SetShaderValueMatrix(skyShader, 1, MatrixInvert(view));
+  SetShaderValueMatrix(sky_shader, 0, MatrixInvert(proj));
+  SetShaderValueMatrix(sky_shader, 1, MatrixInvert(view));
 
   rlSetUniform(2, &sunDir, SHADER_UNIFORM_VEC3, 1);
 
@@ -417,4 +516,150 @@ void drawTerrain(Mesh terrain, Material terrainMat, v4 sunColor, v3 sunDir) {
   SetShaderValue(terrainMat.shader, GetShaderLocation(terrainMat.shader, "sunColor"), &sunColor, SHADER_UNIFORM_VEC4);
   DrawMesh(terrain, terrainMat, MatrixIdentity());
   EndShaderMode();
+}
+
+void GetVerticeRange(v2 *x, v2 *y, v2 *z, float *vertices, uint32_t count) {
+
+  v2 x_dim = {0};
+  v2 y_dim = {0};
+  v2 z_dim = {0};
+
+  uint32_t index = 0;
+  for (uint32_t i = 0; i < count; i++) {
+    float x = vertices[index];
+    float y = vertices[index + 1];
+    float z = vertices[index + 2];
+    
+    if (i == 0) {
+      x_dim = (v2){x, x};
+      y_dim = (v2){y, y};
+      z_dim = (v2){z, z};
+      continue;
+    }
+
+    if (x < x_dim.x) { x_dim.x = x; }
+    if (x > x_dim.y) { x_dim.y = x; }
+    if (y < y_dim.x) { y_dim.x = y; }
+    if (y > y_dim.y) { y_dim.y = y; }
+    if (z < z_dim.x) { z_dim.x = z; }
+    if (z > z_dim.y) { z_dim.y = z; }
+
+    // Advance by 3 because we are looking at a buffer of floats not bytes
+    // index += sizeof(v3); -Bwop
+    index += 3;   
+  }
+  
+  *x = x_dim;
+  *y = y_dim;
+  *z = z_dim;
+}
+
+void loadGrass(char *path, int32_t *vaoId, int32_t *vertCount) {
+  // NOTE: This has minor memory concerns as it might be loading in more things then needed.
+  // and keeping them loaded, however it's more succinct.
+  // Plus memory shouldn't be a concern at this point and time.
+  Model grass = LoadModel(path);
+  Mesh grass_mesh = grass.meshes[0];
+
+  *vaoId = grass_mesh.vaoId;
+  *vertCount = grass_mesh.vertexCount;
+
+  v2 x_dim, y_dim, z_dim = {0};
+  GetVerticeRange(&x_dim, &y_dim, &z_dim, grass_mesh.vertices, grass_mesh.vertexCount);
+
+  v2 *buffer = MemAlloc(grass_mesh.vertexCount * sizeof(v2));
+  uint32_t index = 0;
+  for (uint32_t i = 0; i < grass_mesh.vertexCount; i++) {
+    float x = grass_mesh.vertices[index];
+    float y = grass_mesh.vertices[index + 1];
+
+    buffer[i].x = Remap(x, x_dim.x, x_dim.y, 0.0f, 1.0f);
+    buffer[i].y = Remap(y, y_dim.x, y_dim.y, 0.0f, 1.0f);
+
+    index += 3;
+  }
+
+  rlEnableVertexArray(grass_mesh.vaoId);
+
+  rlEnableVertexAttribute(1);
+  rlLoadVertexBuffer(buffer, grass_mesh.vertexCount * sizeof(v2), false);
+  rlSetVertexAttribute(1, 2, RL_FLOAT, false, 0, 0);
+
+  rlDisableVertexArray();
+
+  MemFree(buffer);
+}
+
+void drawGrass(Camera camera, grass_list glist, 
+               Shader grassLOD0_shader, Shader grassLOD1_shader, 
+               int32_t grassLOD0VAO, int32_t grassLOD1VAO, 
+               int32_t grassLOD0_vert_count, int32_t grassLOD1_vert_count,
+               int32_t num_of_particles) {
+  rlDisableBackfaceCulling();
+
+  Matrix projection = rlGetMatrixProjection();
+  Matrix view = GetCameraMatrix(camera);
+
+  for (uint32_t i = 0; i < glist.chunk_count; i++) {
+    float rX = ((float)(i % (glist.side_length)) - (glist.side_length / 2)) + 0.5;
+    float rY = ((float)(i / (glist.side_length)) - (glist.side_length / 2)) + 0.5;
+
+    float time = (float)GetTime();
+    float scale = 0.5;
+
+    v3 rChunk_pos = {rX * glist.chunk_size, 0.0, rY * glist.chunk_size};
+    v3 rCamera_pos = camera.position;
+    float chunk_distance = Vector3Distance(rCamera_pos, rChunk_pos);
+
+    uint32_t vertexCount = 0;
+    float lod_distance = glist.chunk_size;
+    if (chunk_distance < lod_distance * 2.0f) {
+      rlEnableShader(grassLOD0_shader.id);
+      rlEnableVertexArray(grassLOD0VAO);
+
+      SetShaderValueMatrix(grassLOD0_shader, 0, projection);
+      SetShaderValueMatrix(grassLOD0_shader, 1, view);
+
+      vertexCount = grassLOD0_vert_count;
+
+      rlSetUniform(3, &time, SHADER_UNIFORM_FLOAT, 1);
+      rlSetUniform(4, &scale, SHADER_UNIFORM_FLOAT, 1);
+
+    } else if (chunk_distance < lod_distance * 3.0f) {
+      rlEnableShader(grassLOD0_shader.id);
+      rlEnableVertexArray(grassLOD1VAO);
+
+      SetShaderValueMatrix(grassLOD0_shader, 0, projection);
+      SetShaderValueMatrix(grassLOD0_shader, 1, view);
+
+      vertexCount = grassLOD1_vert_count;
+
+      rlSetUniform(3, &time, SHADER_UNIFORM_FLOAT, 1);
+      rlSetUniform(4, &scale, SHADER_UNIFORM_FLOAT, 1);
+    } else if (chunk_distance < lod_distance * 4.0f) {
+      rlEnableShader(grassLOD1_shader.id);
+      rlEnableVertexArray(grassLOD1VAO);
+
+      SetShaderValueMatrix(grassLOD1_shader, 0, projection);
+      SetShaderValueMatrix(grassLOD1_shader, 1, view);
+
+      vertexCount = grassLOD1_vert_count;
+    }
+
+    float x = (float)(i % (glist.side_length));
+    float y = (float)(i / (glist.side_length));
+
+    v2 chunk_pos = {x, y};
+
+    rlSetUniform(2, &chunk_pos, SHADER_UNIFORM_VEC2, 1);
+
+    rlBindShaderBuffer(glist.chunks[i].gpuposID, 0);
+    rlDrawVertexArrayInstanced(0, vertexCount, num_of_particles);
+
+    rlDisableVertexArray();
+    rlDisableShader();
+
+  }
+
+  rlEnableBackfaceCulling();
 }

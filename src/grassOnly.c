@@ -44,7 +44,6 @@ struct Scene s_grassOnly = {
 
 static void GetVerticeRange(v2 *x, v2 *y, v2 *z, float *vertices, uint32_t count);
 
-
 static void Entry(common_context *ctx, void **data) {
 
   if (*data) {
@@ -70,7 +69,6 @@ static void Entry(common_context *ctx, void **data) {
   int32_t num_of_work_groups = 1024;
   state->num_of_particles = num_of_work_groups * 9;
 
-  state->glist;
   {
     grass_list zeroList = {0};
     state->glist = zeroList;
